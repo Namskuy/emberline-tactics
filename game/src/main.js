@@ -3,7 +3,7 @@
 
 import {
   createCampaignState, startMission, currentUnit, logLine, makeRng,
-  attackPreview, endUnitTurn, buildTurnOrder,
+  attackPreview, endUnitTurn, buildTurnOrder, terrainAt,
 } from './state.js';
 import { runEnemyTurn } from './ai.js';
 import { render } from './render.js';
@@ -14,6 +14,12 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const state = createCampaignState();
 attachInput(canvas, state);
+
+// Collect page errors so the screenshot script can prove a clean run.
+window.__pageErrors = [];
+window.addEventListener('error', (event) => {
+  window.__pageErrors.push(String(event.message || event.error || 'error'));
+});
 
 // Move a unit and end its turn the honest way: only when it is the current
 // unit. Used by the scripted screenshot scenes, not by live play.
@@ -66,7 +72,29 @@ function setupShotScene(scene) {
     if (idx >= 0) state.turnIndex = idx;
     state.selectedId = mystic.id;
     state.cursor = { x: mystic.x, y: mystic.y };
-    const foe = state.units.find((u) => u.side === 'enemy' && u.alive);
+    // Preview against the nearest enemy inside the mystic's range, so the
+    // shown hit chance is one the player could actually act on.
+    const foes = state.units.filter((u) => u.side === 'enemy' && u.alive);
+    foes.sort((a, b) => Math.abs(a.x - mystic.x) + Math.abs(a.y - mystic.y)
+      - (Math.abs(b.x - mystic.x) + Math.abs(b.y - mystic.y)));
+    let foe = foes.find((f) => Math.max(Math.abs(f.x - mystic.x), Math.abs(f.y - mystic.y)) <= mystic.range);
+    if (!foe && foes[0]) {
+      foe = foes[0];
+      // Step the mystic to a free tile within range of that enemy.
+      const spots = [
+        { x: foe.x, y: foe.y + 2 }, { x: foe.x, y: foe.y - 2 },
+        { x: foe.x + 2, y: foe.y }, { x: foe.x - 2, y: foe.y },
+      ];
+      for (const s of spots) {
+        if (s.x < 0 || s.y < 0 || s.x > 11 || s.y > 8) continue;
+        if (state.units.some((u) => u.alive && u.x === s.x && u.y === s.y)) continue;
+        const terrain = terrainAt(state, s.x, s.y);
+        if (!terrain || terrain.blocks) continue;
+        mystic.x = s.x; mystic.y = s.y;
+        break;
+      }
+      state.cursor = { x: mystic.x, y: mystic.y };
+    }
     if (foe) {
       const preview = attackPreview(state, mystic, foe);
       state.lastPreview = {

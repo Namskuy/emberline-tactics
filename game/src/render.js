@@ -275,7 +275,15 @@ function drawTurnOrder(ctx, state) {
     ctx.strokeStyle = active ? '#ffd23c' : (u.side === 'player' ? '#e8dcc0' : '#e4572e');
     ctx.lineWidth = active ? 2.5 : 1.5; ctx.stroke();
     drawGlyph(ctx, u.glyph, bx + bw / 2, by + 26, 12, u.color);
-    text(ctx, u.name.split(' ')[0], bx + bw / 2, by + 56, 10, INK, 'center', true);
+    // Short, distinct labels that fit the 46px cell, squeezed if needed.
+    const label = u.side === 'player'
+      ? { blade: 'Blade', ranger: 'Ranger', mystic: 'Mystic', bulwark: 'Bulwark', skirmisher: 'Skirm' }[u.cls]
+      : u.name;
+    ctx.fillStyle = INK;
+    ctx.font = '700 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, bx + bw / 2, by + 56, bw - 4);
     text(ctx, `${u.hp}/${u.maxHp}`, bx + bw / 2, by + 72, 10, DIM, 'center');
     if (!u.hasMoved && !u.hasActed) text(ctx, '● ready', bx + bw / 2, by + 86, 9, '#5cb85c', 'center');
     else text(ctx, '○ done', bx + bw / 2, by + 86, 9, DIM, 'center');
@@ -329,23 +337,9 @@ function drawLog(ctx, state) {
   text(ctx, 'COMBAT LOG', x + 16, y + 18, 13, ACCENT, 'left', true);
   const lines = state.log.slice(-6);
   lines.forEach((line, i) => {
-    const wrapped = wrapLine(line, 62);
-    wrapped.slice(0, 1).forEach((part, j) => {
-      text(ctx, part, x + 16, y + 44 + (i * 2 + j) * 15, 12, i === lines.length - 1 ? INK : DIM);
-    });
+    const shown = line.length > 58 ? line.slice(0, 55) + '…' : line;
+    text(ctx, shown, x + 16, y + 44 + i * 20, 12, i === lines.length - 1 ? INK : DIM);
   });
-}
-
-function wrapLine(s, max) {
-  if (s.length <= max) return [s];
-  const words = s.split(' ');
-  const out = []; let cur = '';
-  for (const word of words) {
-    if ((cur + ' ' + word).trim().length > max) { out.push(cur); cur = word; }
-    else cur = (cur + ' ' + word).trim();
-  }
-  if (cur) out.push(cur);
-  return out;
 }
 
 function drawBottomBar(ctx, state) {
@@ -368,11 +362,13 @@ function drawBottomBar(ctx, state) {
     ctx.strokeStyle = ACCENT; ctx.lineWidth = 1.5; ctx.stroke();
     text(ctx, b.label, b.x + b.w / 2, b.y + 20, 14, INK, 'center', true);
   }
-  text(ctx, 'Mouse: click a unit, click a blue tile to move, click a red-ringed enemy to attack.  Keys: arrows / WSD move cursor · Enter select/confirm · Esc cancel · Tab cycle units · A ability · Space end turn · U undo · H help · P pause.',
+  text(ctx, 'Mouse: click a unit, click a blue tile to move, click a red-ringed enemy to attack.',
     36, y + 92, 13, DIM);
-  text(ctx, 'The Ember Tide scorches one new column every round: scorched ground burns 2 HP at turn end, but attacks from it deal +2 damage. High ground: +2 damage, +10% hit. Emberwood: cover, −15% enemy hit, −2 damage taken.',
+  text(ctx, 'Keys: arrows / WSD cursor · Enter select · Esc cancel · Tab cycle · A ability · Space end turn · U undo · H help · P pause.',
     36, y + 116, 13, DIM);
-  if (state.message) text(ctx, state.message, 36, y + 146, 14, '#ffd23c', 'left', true);
+  text(ctx, 'Ember Tide: one new column scorches each round — scorched ground burns 2 HP but attacks from it deal +2. High ground: +2 dmg, +10% hit. Emberwood: cover.',
+    36, y + 140, 13, DIM);
+  if (state.message) text(ctx, state.message, 36, y + 164, 14, '#ffd23c', 'left', true);
   if (state.paused) {
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
@@ -417,13 +413,28 @@ function drawCenteredPanel(ctx, title, lines, accent) {
 function drawTitle(ctx, state) {
   ctx.fillStyle = BG;
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-  // Ember glow backdrop: a tide line sweeping across a dark board.
-  for (let i = 0; i < 12; i += 1) {
-    ctx.fillStyle = i % 2 ? '#2a1c0e' : '#241708';
-    ctx.fillRect(60 + i * 100, 120, 100, 560);
+  // Backdrop: a strip of the tactics board along the bottom, the tide
+  // glowing down one column, the five heroes lined up on it — so the title
+  // already shows what the game is.
+  const bw = 54, bh = 54, bx = (CANVAS_W - 12 * bw) / 2, by = 626;
+  for (let y = 0; y < 3; y += 1) {
+    for (let x = 0; x < 12; x += 1) {
+      ctx.fillStyle = x === 5 ? 'rgba(255,122,42,0.30)' : ((x + y) % 2 ? '#221708' : '#1d130a');
+      ctx.fillRect(bx + x * bw, by + y * bh, bw - 2, bh - 2);
+    }
   }
-  ctx.fillStyle = 'rgba(255,122,42,0.25)';
-  ctx.fillRect(60 + 5 * 100, 120, 100, 560);
+  const heroes = [
+    ['sword', '#e4572e'], ['bow', '#2e86ab'], ['flame', '#8e44ad'],
+    ['shield', '#5d6d7e'], ['dagger', '#27ae60'],
+  ];
+  heroes.forEach(([glyph, color], i) => {
+    const cx = bx + (2 + i * 2) * bw + bw / 2;
+    const cy = by + bh + bh / 2;
+    ctx.beginPath(); ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+    ctx.fillStyle = '#2a2113'; ctx.fill();
+    ctx.strokeStyle = '#e8dcc0'; ctx.lineWidth = 2; ctx.stroke();
+    drawGlyph(ctx, glyph, cx, cy - 1, 11, color);
+  });
   ctx.fillStyle = '#ff7a2a';
   ctx.font = '700 84px system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -436,9 +447,9 @@ function drawTitle(ctx, state) {
     640, 500, 15, '#e8dcc0', 'center');
   text(ctx, 'Mouse + keyboard · Arrows/WSD move the cursor · Enter select · Space end turn · H help',
     640, 540, 14, DIM, 'center');
-  text(ctx, 'Press Enter or click to begin Mission 1: Ashen Crossing', 640, 600, 18, '#ffd23c', 'center', true);
+  text(ctx, 'Press Enter or click to begin Mission 1: Ashen Crossing', 640, 560, 18, '#ffd23c', 'center', true);
   text(ctx, 'An original game — its own art, sounds, names and maps. No network, no files but this one.',
-    640, 660, 13, DIM, 'center');
+    640, 598, 13, DIM, 'center');
 }
 
 function drawHelp(ctx) {

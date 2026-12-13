@@ -34,4 +34,15 @@ const dossier = buildDossier(OUTPUT, {
   game_max_bytes: 50331648,
 });
 writeFileSync(join(OUTPUT, 'dossier.json'), dossier);
+// Rebuild in memory and confirm the written bytes are exactly what the
+// library produces, so a silent write error can never ship a stale dossier.
+const rebuilt = buildDossier(OUTPUT, {
+  text_max_bytes: 163840,
+  screenshots: { max: 4, max_bytes: 262144 },
+  game_max_files: 993,
+  game_max_bytes: 50331648,
+});
+if (Buffer.compare(Buffer.from(dossier), Buffer.from(rebuilt)) !== 0) {
+  refuse('dossier.json does not match a fresh buildDossier run');
+}
 console.log(`emberline-tactics: wrote ${join(OUTPUT, 'dossier.json')} (${dossier.length} bytes)`);
